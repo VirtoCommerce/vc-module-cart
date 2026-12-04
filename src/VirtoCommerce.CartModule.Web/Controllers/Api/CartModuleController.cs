@@ -121,7 +121,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
                 var cart = await shoppingCartService.GetByIdAsync(cartId, CartResponseGroup.Full.ToString());
 
                 // Merge the stored source cart, never the cart content sent in the request
-                var sourceCart = otherCart?.Id is null || otherCart.Id == cartId
+                var sourceCart = otherCart?.Id is null || otherCart.Id.EqualsIgnoreCase(cartId)
                     ? null
                     : await shoppingCartService.GetByIdAsync(otherCart.Id, CartResponseGroup.Full.ToString());
                 if (cart is null || sourceCart is null)

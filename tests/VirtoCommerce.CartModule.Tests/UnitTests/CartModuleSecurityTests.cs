@@ -13,6 +13,7 @@ using VirtoCommerce.CartModule.Core.Model;
 using VirtoCommerce.CartModule.Core.Services;
 using VirtoCommerce.CartModule.Data.Services;
 using VirtoCommerce.CartModule.Web.Controllers.Api;
+using VirtoCommerce.CoreModule.Core.Common;
 using VirtoCommerce.CoreModule.Core.Currency;
 using Xunit;
 
@@ -42,10 +43,24 @@ namespace VirtoCommerce.CartModule.Tests.UnitTests
         }
 
         [Theory]
-        [InlineData(nameof(CartModuleController.GetCartById), ModuleConstants.Security.Permissions.Read)]
+        [InlineData(nameof(CartModuleController.GetCart), ModuleConstants.Security.Permissions.Read)]
+        [InlineData(nameof(CartModuleController.GetCart), ModuleConstants.Security.Permissions.Create)]
+        [InlineData(nameof(CartModuleController.GetCartItemsCount), ModuleConstants.Security.Permissions.Read)]
         [InlineData(nameof(CartModuleController.AddItemToCart), ModuleConstants.Security.Permissions.Update)]
-        [InlineData(nameof(CartModuleController.AddOrUpdateCartPayment), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.ChangeCartItem), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.RemoveCartItem), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.ClearCart), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.MergeWithCart), ModuleConstants.Security.Permissions.Update)]
         [InlineData(nameof(CartModuleController.MergeWithCart), ModuleConstants.Security.Permissions.Delete)]
+        [InlineData(nameof(CartModuleController.GetAvailableShippingRates), ModuleConstants.Security.Permissions.Read)]
+        [InlineData(nameof(CartModuleController.GetAvailableShippingRatesByContext), ModuleConstants.Security.Permissions.Read)]
+        [InlineData(nameof(CartModuleController.GetAvailablePaymentMethods), ModuleConstants.Security.Permissions.Read)]
+        [InlineData(nameof(CartModuleController.AddCartCoupon), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.RemoveCartCoupon), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.AddOrUpdateCartShipment), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.AddOrUpdateCartPayment), ModuleConstants.Security.Permissions.Update)]
+        [InlineData(nameof(CartModuleController.GetCartById), ModuleConstants.Security.Permissions.Read)]
+        [InlineData(nameof(CartModuleController.RecalculateTotals), ModuleConstants.Security.Permissions.Read)]
         public void Action_RequiresExpectedPermission(string action, string permission)
         {
             var method = typeof(CartModuleController).GetMethod(action);
@@ -106,6 +121,80 @@ namespace VirtoCommerce.CartModule.Tests.UnitTests
             // Assert
             Assert.IsType<NotFoundResult>(result);
             builder.Verify(x => x.MergeWithCartAsync(It.IsAny<ShoppingCart>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("target")]
+        [InlineData("TARGET")]
+        public async Task MergeWithCart_NoSourceOrSameCart_ReturnsNotFound(string sourceId)
+        {
+            // Arrange — merging a cart into itself would delete it
+            var shoppingCartService = new Mock<IShoppingCartService>();
+            shoppingCartService
+                .Setup(x => x.GetAsync(It.IsAny<IList<string>>(), It.IsAny<string>(), It.IsAny<bool>()))
+                .ReturnsAsync([new ShoppingCart { Id = "target" }]);
+            var builder = new Mock<IShoppingCartBuilder>();
+            var controller = new CartModuleController(shoppingCartService.Object, Mock.Of<IShoppingCartSearchService>(), builder.Object, Mock.Of<IShoppingCartTotalsCalculator>());
+
+            // Act
+            var result = await controller.MergeWithCart("target", new ShoppingCart { Id = sourceId });
+
+            // Assert
+            Assert.IsType<NotFoundResult>(result);
+            builder.Verify(x => x.MergeWithCartAsync(It.IsAny<ShoppingCart>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task MergeWithCart_UnknownTargetCart_ReturnsNotFound()
+        {
+            // Arrange
+            var shoppingCartService = new Mock<IShoppingCartService>();
+            shoppingCartService
+                .Setup(x => x.GetAsync(It.Is<IList<string>>(ids => ids.Contains("missing")), It.IsAny<string>(), It.IsAny<bool>()))
+                .ReturnsAsync([]);
+            shoppingCartService
+                .Setup(x => x.GetAsync(It.Is<IList<string>>(ids => ids.Contains("source")), It.IsAny<string>(), It.IsAny<bool>()))
+                .ReturnsAsync([new ShoppingCart { Id = "source" }]);
+            var builder = new Mock<IShoppingCartBuilder>();
+            var controller = new CartModuleController(shoppingCartService.Object, Mock.Of<IShoppingCartSearchService>(), builder.Object, Mock.Of<IShoppingCartTotalsCalculator>());
+
+            // Act
+            var result = await controller.MergeWithCart("missing", new ShoppingCart { Id = "source" });
+
+            // Assert
+            Assert.IsType<NotFoundResult>(result);
+            builder.Verify(x => x.MergeWithCartAsync(It.IsAny<ShoppingCart>()), Times.Never);
+        }
+
+        [Fact]
+        public void CalculateTotals_ItemsAndShipmentInDifferentCurrencies_TotalsPerCurrency()
+        {
+            // Arrange — the per-currency grouping keeps each amount in its own currency
+            var currencyService = new Mock<ICurrencyService>();
+            currencyService.Setup(x => x.GetAllCurrenciesAsync()).ReturnsAsync(
+            [
+                new Currency(new Language("en-US"), code: "USD") { RoundingPolicy = new DefaultMoneyRoundingPolicy() },
+                new Currency(new Language("en-US"), code: "EUR") { RoundingPolicy = new DefaultMoneyRoundingPolicy() },
+            ]);
+            var calculator = new DefaultShoppingCartTotalsCalculator(currencyService.Object);
+            var cart = new ShoppingCart
+            {
+                Currency = "USD",
+                Items =
+                [
+                    new LineItem { Id = "usd", ProductId = "p1", Quantity = 2, ListPrice = 10, SalePrice = 10, Currency = "USD", SelectedForCheckout = true },
+                    new LineItem { Id = "eur", ProductId = "p2", Quantity = 1, ListPrice = 7, SalePrice = 7, Currency = "EUR", SelectedForCheckout = true },
+                ],
+                Shipments = [new Shipment { Id = "s1", Price = 5, Currency = "EUR" }],
+            };
+
+            // Act
+            calculator.CalculateTotals(cart);
+
+            // Assert — the cart's own currency holds only the USD items
+            Assert.Equal(20m, cart.SubTotal);
+            Assert.Equal(0m, cart.ShippingTotal);
         }
 
         [Fact]

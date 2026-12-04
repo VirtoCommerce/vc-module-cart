@@ -123,7 +123,8 @@ namespace VirtoCommerce.CartModule.Data.Services
                 currencyCart.TaxTotal += currencyPayments.Sum(x => x.TaxTotal);
             }
 
-            var currenciesByCode = _currencyService.GetAllCurrenciesAsync().GetAwaiter().GetResult()
+            var allCurrencies = _currencyService.GetAllCurrenciesAsync().GetAwaiter().GetResult().ToList();
+            var currenciesByCode = allCurrencies
                 .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
 

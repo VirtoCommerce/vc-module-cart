@@ -28,6 +28,8 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
     {
         [HttpGet]
         [Route("{storeId}/{customerId}/{cartName}/{currency}/{cultureName}/current")]
+        [Authorize(ModuleConstants.Security.Permissions.Read)]
+        [Authorize(ModuleConstants.Security.Permissions.Create)]
         public async Task<ActionResult<ShoppingCart>> GetCart(string storeId, string customerId, string cartName, string currency, string cultureName)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), string.Join(":", storeId, customerId, cartName, currency))).LockAsync())
@@ -39,6 +41,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
 
         [HttpGet]
         [Route("{cartId}/itemscount")]
+        [Authorize(ModuleConstants.Security.Permissions.Read)]
         public async Task<ActionResult<int>> GetCartItemsCount(string cartId)
         {
             var cart = await shoppingCartService.GetNoCloneAsync(cartId, CartResponseGroup.WithLineItems.ToString());
@@ -48,6 +51,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         [HttpPost]
         [Route("{cartId}/items")]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult> AddItemToCart(string cartId, [FromBody] LineItem lineItem)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -61,6 +65,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         [HttpPut]
         [Route("{cartId}/items")]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult> ChangeCartItem(string cartId, [FromQuery] string lineItemId, [FromQuery] int quantity)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -79,6 +84,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
 
         [HttpDelete]
         [Route("{cartId}/items/{lineItemId}")]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult<int>> RemoveCartItem(string cartId, string lineItemId)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -91,6 +97,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
 
         [HttpDelete]
         [Route("{cartId}/items")]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult> ClearCart(string cartId)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -104,12 +111,25 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         [HttpPatch]
         [Route("{cartId}")]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
+        [Authorize(ModuleConstants.Security.Permissions.Delete)]
         public async Task<ActionResult> MergeWithCart(string cartId, [FromBody] ShoppingCart otherCart)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
             {
                 var cart = await shoppingCartService.GetByIdAsync(cartId, CartResponseGroup.Full.ToString());
-                var builder = await cartBuilder.TakeCart(cart).MergeWithCartAsync(otherCart);
+
+                // Merge the stored source cart, never the cart content sent in the request
+                var sourceCart = otherCart?.Id is null || otherCart.Id == cartId
+                    ? null
+                    : await shoppingCartService.GetByIdAsync(otherCart.Id, CartResponseGroup.Full.ToString());
+                if (cart is null || sourceCart is null)
+                {
+                    return NotFound();
+                }
+
+                var builder = await cartBuilder.TakeCart(cart).MergeWithCartAsync(sourceCart);
                 await builder.SaveAsync();
             }
             return NoContent();
@@ -117,6 +137,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
 
         [HttpGet]
         [Route("{cartId}/availshippingrates")]
+        [Authorize(ModuleConstants.Security.Permissions.Read)]
         public async Task<ActionResult<ICollection<ShippingRate>>> GetAvailableShippingRates(string cartId)
         {
             var cart = await shoppingCartService.GetByIdAsync(cartId, (CartResponseGroup.WithShipments | CartResponseGroup.WithLineItems).ToString());
@@ -131,6 +152,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
 
         [HttpPost]
         [Route("availshippingrates")]
+        [Authorize(ModuleConstants.Security.Permissions.Read)]
         public async Task<ActionResult<ICollection<ShippingRate>>> GetAvailableShippingRatesByContext([FromBody] ShippingEvaluationContext context)
         {
             if (context?.ShoppingCart == null)
@@ -144,6 +166,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
 
         [HttpGet]
         [Route("{cartId}/availpaymentmethods")]
+        [Authorize(ModuleConstants.Security.Permissions.Read)]
         public async Task<ActionResult<ICollection<PaymentMethod>>> GetAvailablePaymentMethods(string cartId)
         {
             var cart = await shoppingCartService.GetByIdAsync(cartId, CartResponseGroup.WithPayments.ToString());
@@ -158,6 +181,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         [HttpPost]
         [Route("{cartId}/coupons/{couponCode}")]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult> AddCartCoupon(string cartId, string couponCode)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -171,6 +195,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         [HttpDelete]
         [Route("{cartId}/coupons/{couponCode}")]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult> RemoveCartCoupon(string cartId, string couponCode)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -184,6 +209,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         [HttpPost]
         [Route("{cartId}/shipments")]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult> AddOrUpdateCartShipment(string cartId, [FromBody] Shipment shipment)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -197,6 +223,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         [HttpPost]
         [Route("{cartId}/payments")]
         [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+        [Authorize(ModuleConstants.Security.Permissions.Update)]
         public async Task<ActionResult> AddOrUpdateCartPayment(string cartId, [FromBody] Payment payment)
         {
             using (await AsyncLock.GetLockByKey(CacheKey.With(typeof(ShoppingCart), cartId)).LockAsync())
@@ -214,6 +241,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         /// <param name="cartId">Shopping cart id</param>
         [HttpGet]
         [Route("{cartId}")]
+        [Authorize(ModuleConstants.Security.Permissions.Read)]
         public async Task<ActionResult<ShoppingCart>> GetCartById(string cartId)
         {
             var cart = await shoppingCartService.GetNoCloneAsync(cartId, CartResponseGroup.Full.ToString());
@@ -299,6 +327,7 @@ namespace VirtoCommerce.CartModule.Web.Controllers.Api
         /// <param name="cart">Shopping cart model</param>
         [HttpPost]
         [Route("recalculate")]
+        [Authorize(ModuleConstants.Security.Permissions.Read)]
         public ActionResult<ShoppingCart> RecalculateTotals([FromBody] ShoppingCart cart)
         {
             cartTotalsCalculator.CalculateTotals(cart);

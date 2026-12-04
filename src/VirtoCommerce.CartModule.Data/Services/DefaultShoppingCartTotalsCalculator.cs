@@ -79,9 +79,15 @@ namespace VirtoCommerce.CartModule.Data.Services
             }
 
             var selectedItemsWithoutGifts = cartItemsWithoutGifts?.Where(x => x.SelectedForCheckout).ToList();
+
+            // Group once per currency: scanning every collection for every currency is quadratic in the cart size
+            var itemsByCurrency = (selectedItemsWithoutGifts ?? []).ToLookup(x => NormalizeCurrency(x.Currency, cart), StringComparer.OrdinalIgnoreCase);
+            var shipmentsByCurrency = (cart.Shipments ?? []).ToLookup(x => NormalizeCurrency(x.Currency, cart), StringComparer.OrdinalIgnoreCase);
+            var paymentsByCurrency = (cart.Payments ?? []).ToLookup(x => NormalizeCurrency(x.Currency, cart), StringComparer.OrdinalIgnoreCase);
+
             foreach (var (currencyCode, currencyCart) in cartsByCurrency)
             {
-                var currencyItems = selectedItemsWithoutGifts?.Where(x => NormalizeCurrency(x.Currency, cart).EqualsIgnoreCase(currencyCode)).ToList() ?? [];
+                var currencyItems = itemsByCurrency[currencyCode].ToList();
                 currencyCart.SubTotal = currencyItems.Sum(x => x.ListTotal);
                 currencyCart.SubTotalWithTax = currencyItems.Sum(x => x.ListTotalWithTax);
                 currencyCart.SubTotalDiscount = currencyItems.Sum(x => x.DiscountTotal);
@@ -92,7 +98,7 @@ namespace VirtoCommerce.CartModule.Data.Services
                 currencyCart.FeeTotalWithTax += currencyItems.Sum(x => x.FeeWithTax);
                 currencyCart.TaxTotal += currencyItems.Sum(x => x.TaxTotal);
 
-                var currencyShipments = cart.Shipments?.Where(x => NormalizeCurrency(x.Currency, cart).EqualsIgnoreCase(currencyCode)).ToList() ?? [];
+                var currencyShipments = shipmentsByCurrency[currencyCode].ToList();
                 currencyCart.ShippingTotal = currencyShipments.Sum(x => x.Total);
                 currencyCart.ShippingTotalWithTax = currencyShipments.Sum(x => x.TotalWithTax);
                 currencyCart.ShippingSubTotal = currencyShipments.Sum(x => x.Price);
@@ -105,7 +111,7 @@ namespace VirtoCommerce.CartModule.Data.Services
                 currencyCart.FeeTotalWithTax += currencyShipments.Sum(x => x.FeeWithTax);
                 currencyCart.TaxTotal += currencyShipments.Sum(x => x.TaxTotal);
 
-                var currencyPayments = cart.Payments?.Where(x => NormalizeCurrency(x.Currency, cart).EqualsIgnoreCase(currencyCode)).ToList() ?? [];
+                var currencyPayments = paymentsByCurrency[currencyCode].ToList();
                 currencyCart.PaymentTotal = currencyPayments.Sum(x => x.Total);
                 currencyCart.PaymentTotalWithTax = currencyPayments.Sum(x => x.TotalWithTax);
                 currencyCart.PaymentSubTotal = currencyPayments.Sum(x => x.Price);
@@ -117,7 +123,9 @@ namespace VirtoCommerce.CartModule.Data.Services
                 currencyCart.TaxTotal += currencyPayments.Sum(x => x.TaxTotal);
             }
 
-            var allCurrencies = _currencyService.GetAllCurrenciesAsync().GetAwaiter().GetResult().ToList();
+            var currenciesByCode = _currencyService.GetAllCurrenciesAsync().GetAwaiter().GetResult()
+                .GroupBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
 
             foreach (var currencyCart in cartsByCurrency.Select(x => x.Value))
             {
@@ -130,7 +138,11 @@ namespace VirtoCommerce.CartModule.Data.Services
                 currencyCart.TaxTotal -= currencyCart.DiscountAmount * currencyCart.TaxPercentRate;
 
                 //Need to round all cart totals
-                var currency = allCurrencies.First(c => c.Code.EqualsIgnoreCase(currencyCart.Currency));
+                if (!currenciesByCode.TryGetValue(currencyCart.Currency, out var currency))
+                {
+                    throw new InvalidOperationException($"Unknown currency '{currencyCart.Currency}'.");
+                }
+
                 currencyCart.SubTotal = currency.RoundingPolicy.RoundMoney(currencyCart.SubTotal, currency);
                 currencyCart.SubTotalWithTax = currency.RoundingPolicy.RoundMoney(currencyCart.SubTotalWithTax, currency);
                 currencyCart.SubTotalDiscount = currency.RoundingPolicy.RoundMoney(currencyCart.SubTotalDiscount, currency);

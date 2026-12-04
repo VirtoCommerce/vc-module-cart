@@ -261,12 +261,11 @@ namespace VirtoCommerce.CartModule.Data.Services
             var criteria = new ShippingMethodsSearchCriteria
             {
                 IsActive = true,
-                Take = int.MaxValue,
                 StoreId = Store.Id,
                 WithoutTransient = true
             };
 
-            var activeAvailableShippingMethods = (await _shippingMethodsSearchService.SearchAsync(criteria)).Results;
+            var activeAvailableShippingMethods = await _shippingMethodsSearchService.SearchAllAsync(criteria);
 
             var availableShippingRates = activeAvailableShippingMethods
                 .SelectMany(x => x.CalculateRates(shippingEvaluationContext))
@@ -281,13 +280,11 @@ namespace VirtoCommerce.CartModule.Data.Services
             var criteria = new PaymentMethodsSearchCriteria
             {
                 IsActive = true,
-                Take = int.MaxValue,
                 StoreId = Store.Id,
                 WithoutTransient = true
             };
 
-            var searchResult = await _paymentMethodsSearchService.SearchAsync(criteria);
-            return searchResult.Results;
+            return await _paymentMethodsSearchService.SearchAllAsync(criteria);
         }
 
         public virtual Task SaveAsync()

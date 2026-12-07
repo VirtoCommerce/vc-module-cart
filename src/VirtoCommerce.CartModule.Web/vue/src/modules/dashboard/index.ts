@@ -7,7 +7,7 @@ import CartsWidget from "./CartsWidget.vue";
 
 registerDashboardWidget({
   id: "cart-current-carts",
-  name: "Currently in carts",
+  name: "CART.DASHBOARD.CARTS.TITLE",
   component: markRaw(CartsWidget),
   size: { width: 4, height: 6 },
   position: { x: 8, y: 10 },

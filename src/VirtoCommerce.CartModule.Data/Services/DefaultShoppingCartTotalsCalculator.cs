@@ -231,7 +231,7 @@ namespace VirtoCommerce.CartModule.Data.Services
             lineItem.DiscountTotal = lineItem.ListTotal - lineItem.ExtendedPrice;
 
             lineItem.ListPriceWithTax = listPrice * taxFactor;
-            lineItem.SalePriceWithTax = lineItem.SalePrice * taxFactor;
+            lineItem.SalePriceWithTax = RoundMoney(lineItem.SalePrice, currency) * taxFactor;
             lineItem.PlacedPriceWithTax = lineItem.PlacedPrice * taxFactor;
             lineItem.DiscountAmountWithTax = lineItem.DiscountAmount * taxFactor;
             lineItem.ListTotalWithTax = RoundMoney(lineItem.ListTotal * taxFactor, currency);
